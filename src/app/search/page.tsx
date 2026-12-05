@@ -389,6 +389,7 @@ function SearchPageClient() {
                               : ''
                           }
                           year={item.year}
+                          vod_time={item.vod_time}
                           from='search'
                           type={item.episodes.length > 1 ? 'tv' : 'movie'}
                         />
