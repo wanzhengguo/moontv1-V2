@@ -79,6 +79,7 @@ export interface SearchResult {
   desc?: string;
   type_name?: string;
   douban_id?: number;
+  vod_time?: string;
 }
 
 // 豆瓣数据结构
