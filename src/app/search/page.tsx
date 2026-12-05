@@ -17,6 +17,25 @@ import { SearchResult } from '@/lib/types';
 import PageLayout from '@/components/PageLayout';
 import VideoCard from '@/components/VideoCard';
 
+type SortOption = 'default' | 'time_desc' | 'year_desc';
+
+// 解析上架/更新时间（兼容 Safari 及时间戳格式）
+const parseVodTime = (vodTime?: string): number => {
+  if (!vodTime) return 0;
+  const trimmed = vodTime.trim();
+  if (/^\d{10}$/.test(trimmed)) return Number(trimmed) * 1000;
+  if (/^\d{13}$/.test(trimmed)) return Number(trimmed);
+  const ts = Date.parse(trimmed.replace(' ', 'T'));
+  return Number.isNaN(ts) ? 0 : ts;
+};
+
+// 解析发行年份（无效或 unknown 归零，统一排在后面）
+const parseYear = (year?: string): number => {
+  if (!year || year === 'unknown') return 0;
+  const num = parseInt(year, 10);
+  return Number.isNaN(num) ? 0 : num;
+};
+
 function SearchPageClient() {
   // 搜索历史
   const [searchHistory, setSearchHistory] = useState<string[]>([]);
@@ -29,6 +48,8 @@ function SearchPageClient() {
   const [isLoading, setIsLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  // 排序方式：default=默认相关性, time_desc=按上架时间倒序, year_desc=按发行年份倒序
+  const [sortBy, setSortBy] = useState<SortOption>('default');
 
   // 获取默认聚合设置：只读取用户本地设置，默认为 true
   const getDefaultAggregate = () => {
@@ -45,7 +66,40 @@ function SearchPageClient() {
     return getDefaultAggregate() ? 'agg' : 'all';
   });
 
-  // 聚合后的结果（按标题和年份分组）
+  // 非聚合模式下的排序结果
+  const sortedSearchResults = useMemo(() => {
+    const trimmedQuery = searchQuery.trim();
+    return [...searchResults].sort((a, b) => {
+      if (sortBy === 'time_desc') {
+        const timeDiff = parseVodTime(b.vod_time) - parseVodTime(a.vod_time);
+        if (timeDiff !== 0) return timeDiff;
+        const yearDiff = parseYear(b.year) - parseYear(a.year);
+        if (yearDiff !== 0) return yearDiff;
+        return a.title.localeCompare(b.title);
+      }
+
+      if (sortBy === 'year_desc') {
+        const yearDiff = parseYear(b.year) - parseYear(a.year);
+        if (yearDiff !== 0) return yearDiff;
+        const timeDiff = parseVodTime(b.vod_time) - parseVodTime(a.vod_time);
+        if (timeDiff !== 0) return timeDiff;
+        return a.title.localeCompare(b.title);
+      }
+
+      // 默认排序：标题与搜索词完全一致的排在前面 -> 年份倒序 -> 标题排序
+      const aExactMatch = a.title === trimmedQuery;
+      const bExactMatch = b.title === trimmedQuery;
+
+      if (aExactMatch && !bExactMatch) return -1;
+      if (!aExactMatch && bExactMatch) return 1;
+
+      const yearDiff = parseYear(b.year) - parseYear(a.year);
+      if (yearDiff !== 0) return yearDiff;
+      return a.title.localeCompare(b.title);
+    });
+  }, [searchResults, sortBy, searchQuery]);
+
+  // 聚合后的结果（按标题、年份、类型分组，并响应排序选项）
   const aggregatedResults = useMemo(() => {
     const map = new Map<string, SearchResult[]>();
     searchResults.forEach((item) => {
@@ -57,39 +111,52 @@ function SearchPageClient() {
       arr.push(item);
       map.set(key, arr);
     });
+
+    // 若按上架时间排序，组内各源也按最新上架时间靠前排列
+    if (sortBy === 'time_desc') {
+      map.forEach((arr) => {
+        arr.sort((a, b) => parseVodTime(b.vod_time) - parseVodTime(a.vod_time));
+      });
+    }
+
+    const getGroupLatestTime = (group: SearchResult[]) =>
+      group.reduce((max, item) => Math.max(max, parseVodTime(item.vod_time)), 0);
+
+    const normalizedQuery = searchQuery.trim().replaceAll(' ', '');
+
     return Array.from(map.entries()).sort((a, b) => {
-      // 优先排序：标题与搜索词完全一致的排在前面
+      if (sortBy === 'time_desc') {
+        const timeDiff = getGroupLatestTime(b[1]) - getGroupLatestTime(a[1]);
+        if (timeDiff !== 0) return timeDiff;
+        const yearDiff = parseYear(b[1][0].year) - parseYear(a[1][0].year);
+        if (yearDiff !== 0) return yearDiff;
+        return a[0].localeCompare(b[0]);
+      }
+
+      if (sortBy === 'year_desc') {
+        const yearDiff = parseYear(b[1][0].year) - parseYear(a[1][0].year);
+        if (yearDiff !== 0) return yearDiff;
+        const timeDiff = getGroupLatestTime(b[1]) - getGroupLatestTime(a[1]);
+        if (timeDiff !== 0) return timeDiff;
+        return a[0].localeCompare(b[0]);
+      }
+
+      // 默认排序：标题包含搜索词的排在前面 -> 年份倒序 -> 键名排序
       const aExactMatch = a[1][0].title
         .replaceAll(' ', '')
-        .includes(searchQuery.trim().replaceAll(' ', ''));
+        .includes(normalizedQuery);
       const bExactMatch = b[1][0].title
         .replaceAll(' ', '')
-        .includes(searchQuery.trim().replaceAll(' ', ''));
+        .includes(normalizedQuery);
 
       if (aExactMatch && !bExactMatch) return -1;
       if (!aExactMatch && bExactMatch) return 1;
 
-      // 年份排序
-      if (a[1][0].year === b[1][0].year) {
-        return a[0].localeCompare(b[0]);
-      } else {
-        // 处理 unknown 的情况
-        const aYear = a[1][0].year;
-        const bYear = b[1][0].year;
-
-        if (aYear === 'unknown' && bYear === 'unknown') {
-          return 0;
-        } else if (aYear === 'unknown') {
-          return 1; // a 排在后面
-        } else if (bYear === 'unknown') {
-          return -1; // b 排在后面
-        } else {
-          // 都是数字年份，按数字大小排序（大的在前面）
-          return aYear > bYear ? -1 : 1;
-        }
-      }
+      const yearDiff = parseYear(b[1][0].year) - parseYear(a[1][0].year);
+      if (yearDiff !== 0) return yearDiff;
+      return a[0].localeCompare(b[0]);
     });
-  }, [searchResults]);
+  }, [searchResults, sortBy, searchQuery]);
 
   useEffect(() => {
     // 无搜索参数时聚焦搜索框
@@ -165,33 +232,7 @@ function SearchPageClient() {
         `/api/search?q=${encodeURIComponent(query.trim())}`
       );
       const data = await response.json();
-      setSearchResults(
-        data.results.sort((a: SearchResult, b: SearchResult) => {
-          // 优先排序：标题与搜索词完全一致的排在前面
-          const aExactMatch = a.title === query.trim();
-          const bExactMatch = b.title === query.trim();
-
-          if (aExactMatch && !bExactMatch) return -1;
-          if (!aExactMatch && bExactMatch) return 1;
-
-          // 如果都匹配或都不匹配，则按原来的逻辑排序
-          if (a.year === b.year) {
-            return a.title.localeCompare(b.title);
-          } else {
-            // 处理 unknown 的情况
-            if (a.year === 'unknown' && b.year === 'unknown') {
-              return 0;
-            } else if (a.year === 'unknown') {
-              return 1; // a 排在后面
-            } else if (b.year === 'unknown') {
-              return -1; // b 排在后面
-            } else {
-              // 都是数字年份，按数字大小排序（大的在前面）
-              return parseInt(a.year) > parseInt(b.year) ? -1 : 1;
-            }
-          }
-        })
-      );
+      setSearchResults(Array.isArray(data.results) ? data.results : []);
       setShowResults(true);
     } catch (error) {
       setSearchResults([]);
@@ -232,6 +273,12 @@ function SearchPageClient() {
     }
   };
 
+  const sortOptions: { value: SortOption; label: string }[] = [
+    { value: 'default', label: '默认' },
+    { value: 'time_desc', label: '最新上架' },
+    { value: 'year_desc', label: '发行年份' },
+  ];
+
   return (
     <PageLayout activePath='/search'>
       <div className='px-4 sm:px-10 py-4 sm:py-8 overflow-visible mb-10'>
@@ -260,29 +307,48 @@ function SearchPageClient() {
             </div>
           ) : showResults ? (
             <section className='mb-12'>
-              {/* 标题 + 聚合开关 */}
-              <div className='mb-8 flex items-center justify-between'>
+              {/* 标题 + 排序选项 + 聚合开关 */}
+              <div className='mb-8 flex flex-wrap items-center justify-between gap-4'>
                 <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
                   搜索结果
                 </h2>
-                {/* 聚合开关 */}
-                <label className='flex items-center gap-2 cursor-pointer select-none'>
-                  <span className='text-sm text-gray-700 dark:text-gray-300'>
-                    聚合
-                  </span>
-                  <div className='relative'>
-                    <input
-                      type='checkbox'
-                      className='sr-only peer'
-                      checked={viewMode === 'agg'}
-                      onChange={() =>
-                        setViewMode(viewMode === 'agg' ? 'all' : 'agg')
-                      }
-                    />
-                    <div className='w-9 h-5 bg-gray-300 rounded-full peer-checked:bg-green-500 transition-colors dark:bg-gray-600'></div>
-                    <div className='absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4'></div>
+                <div className='flex flex-wrap items-center gap-4'>
+                  {/* 排序切换 */}
+                  <div className='flex items-center rounded-lg bg-gray-100 p-1 dark:bg-gray-800'>
+                    {sortOptions.map((option) => (
+                      <button
+                        key={option.value}
+                        type='button'
+                        onClick={() => setSortBy(option.value)}
+                        className={`px-3 py-1 text-xs sm:text-sm rounded-md transition-colors ${
+                          sortBy === option.value
+                            ? 'bg-white text-green-600 font-medium shadow-sm dark:bg-gray-700 dark:text-green-400'
+                            : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
                   </div>
-                </label>
+                  {/* 聚合开关 */}
+                  <label className='flex items-center gap-2 cursor-pointer select-none'>
+                    <span className='text-sm text-gray-700 dark:text-gray-300'>
+                      聚合
+                    </span>
+                    <div className='relative'>
+                      <input
+                        type='checkbox'
+                        className='sr-only peer'
+                        checked={viewMode === 'agg'}
+                        onChange={() =>
+                          setViewMode(viewMode === 'agg' ? 'all' : 'agg')
+                        }
+                      />
+                      <div className='w-9 h-5 bg-gray-300 rounded-full peer-checked:bg-green-500 transition-colors dark:bg-gray-600'></div>
+                      <div className='absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4'></div>
+                    </div>
+                  </label>
+                </div>
               </div>
               <div
                 key={`search-results-${viewMode}`}
@@ -304,7 +370,7 @@ function SearchPageClient() {
                         </div>
                       );
                     })
-                  : searchResults.map((item) => (
+                  : sortedSearchResults.map((item) => (
                       <div
                         key={`all-${item.source}-${item.id}`}
                         className='w-full'
