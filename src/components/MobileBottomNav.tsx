@@ -1,6 +1,6 @@
 'use client';
 
-import { Clover, Film, Home, Search, Tv } from 'lucide-react';
+import { Clock, Clover, Film, Home, Search, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -19,6 +19,7 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
 
   const navItems = [
     { icon: Home, label: '首页', href: '/' },
+    { icon: Clock, label: '最新', href: '/latest' },
     { icon: Search, label: '搜索', href: '/search' },
     {
       icon: Film,
@@ -46,7 +47,9 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
 
     return (
       decodedActive === decodedItemHref ||
+      (decodedItemHref === '/latest' && decodedActive.startsWith('/latest')) ||
       (decodedActive.startsWith('/douban') &&
+        !!typeMatch &&
         decodedActive.includes(`type=${typeMatch}`))
     );
   };
@@ -65,13 +68,13 @@ const MobileBottomNav = ({ activePath }: MobileBottomNavProps) => {
         {navItems.map((item) => {
           const active = isActive(item.href);
           return (
-            <li key={item.href} className='flex-shrink-0 w-1/5'>
+            <li key={item.href} className='flex-1 min-w-0'>
               <Link
                 href={item.href}
-                className='flex flex-col items-center justify-center w-full h-14 gap-1 text-xs'
+                className='flex flex-col items-center justify-center w-full h-14 gap-1 text-[11px]'
               >
                 <item.icon
-                  className={`h-6 w-6 ${
+                  className={`h-5 w-5 ${
                     active
                       ? 'text-green-600 dark:text-green-400'
                       : 'text-gray-500 dark:text-gray-400'
