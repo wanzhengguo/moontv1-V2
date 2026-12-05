@@ -35,7 +35,32 @@ interface VideoCardProps {
   rate?: string;
   items?: SearchResult[];
   type?: string;
+  vod_time?: string;
 }
+
+const parseVodTimestamp = (vodTime?: string): number => {
+  if (!vodTime) return 0;
+  const trimmed = vodTime.trim();
+  if (/^\d{10}$/.test(trimmed)) return Number(trimmed) * 1000;
+  if (/^\d{13}$/.test(trimmed)) return Number(trimmed);
+  const ts = Date.parse(trimmed.replace(' ', 'T'));
+  return Number.isNaN(ts) ? 0 : ts;
+};
+
+const formatVodDate = (vodTime?: string): string => {
+  if (!vodTime) return '';
+  const trimmed = vodTime.trim();
+  const dateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (dateMatch) return dateMatch[1];
+
+  const ts = parseVodTimestamp(trimmed);
+  if (!ts) return '';
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
 
 export default function VideoCard({
   id,
@@ -54,6 +79,7 @@ export default function VideoCard({
   rate,
   items,
   type = '',
+  vod_time = '',
 }: VideoCardProps) {
   const router = useRouter();
   const [favorited, setFavorited] = useState(false);
@@ -65,6 +91,9 @@ export default function VideoCard({
     if (!isAggregate || !items) return null;
     const countMap = new Map<string | number, number>();
     const episodeCountMap = new Map<number, number>();
+    let latestVodTime = '';
+    let latestTimestamp = 0;
+
     items.forEach((item) => {
       if (item.douban_id && item.douban_id !== 0) {
         countMap.set(item.douban_id, (countMap.get(item.douban_id) || 0) + 1);
@@ -72,6 +101,13 @@ export default function VideoCard({
       const len = item.episodes?.length || 0;
       if (len > 0) {
         episodeCountMap.set(len, (episodeCountMap.get(len) || 0) + 1);
+      }
+      if (item.vod_time) {
+        const ts = parseVodTimestamp(item.vod_time);
+        if (ts > latestTimestamp || (!latestVodTime && item.vod_time.trim())) {
+          latestTimestamp = ts;
+          latestVodTime = item.vod_time;
+        }
       }
     });
 
@@ -93,6 +129,7 @@ export default function VideoCard({
       first: items[0],
       mostFrequentDoubanId: getMostFrequent(countMap),
       mostFrequentEpisodes: getMostFrequent(episodeCountMap) || 0,
+      latestVodTime,
     };
   }, [isAggregate, items]);
 
@@ -111,6 +148,10 @@ export default function VideoCard({
       ? 'movie'
       : 'tv'
     : type;
+  const displayVodDate = useMemo(
+    () => formatVodDate(aggregateData?.latestVodTime || vod_time),
+    [aggregateData?.latestVodTime, vod_time]
+  );
 
   // 获取收藏状态
   useEffect(() => {
@@ -336,6 +377,13 @@ export default function VideoCard({
             {currentEpisode
               ? `${currentEpisode}/${actualEpisodes}`
               : actualEpisodes}
+          </div>
+        )}
+
+        {/* 上架日期角标 */}
+        {displayVodDate && (
+          <div className='absolute bottom-2 left-2 bg-black/65 text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm pointer-events-none'>
+            {displayVodDate}
           </div>
         )}
 
