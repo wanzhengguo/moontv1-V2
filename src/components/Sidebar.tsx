@@ -1,6 +1,6 @@
 'use client';
 
-import { Clover, Film, Home, Menu, Search, Tv } from 'lucide-react';
+import { Clock, Clover, Film, Home, Menu, Search, Tv } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -124,6 +124,11 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
 
   const menuItems = [
     {
+      icon: Clock,
+      label: '最新上架',
+      href: '/latest',
+    },
+    {
       icon: Film,
       label: '电影',
       href: '/douban?type=movie',
@@ -232,6 +237,8 @@ const Sidebar = ({ onToggle, activePath = '/' }: SidebarProps) => {
 
                   const isActive =
                     decodedActive === decodedItemHref ||
+                    (decodedItemHref === '/latest' &&
+                      decodedActive.startsWith('/latest')) ||
                     (decodedActive.startsWith('/douban') &&
                       decodedActive.includes(`type=${typeMatch}`) &&
                       tagMatch &&
