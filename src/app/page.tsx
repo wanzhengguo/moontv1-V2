@@ -14,7 +14,7 @@ import {
   subscribeToDataUpdates,
 } from '@/lib/db.client';
 import { getDoubanCategories } from '@/lib/douban.client';
-import { DoubanItem } from '@/lib/types';
+import { DoubanItem, SearchResult } from '@/lib/types';
 
 import CapsuleSwitch from '@/components/CapsuleSwitch';
 import ContinueWatching from '@/components/ContinueWatching';
@@ -25,6 +25,8 @@ import VideoCard from '@/components/VideoCard';
 
 function HomeClient() {
   const [activeTab, setActiveTab] = useState<'home' | 'favorites'>('home');
+  const [latestVideos, setLatestVideos] = useState<SearchResult[]>([]);
+  const [latestLoading, setLatestLoading] = useState(true);
   const [hotMovies, setHotMovies] = useState<DoubanItem[]>([]);
   const [hotTvShows, setHotTvShows] = useState<DoubanItem[]>([]);
   const [hotVarietyShows, setHotVarietyShows] = useState<DoubanItem[]>([]);
@@ -58,6 +60,40 @@ function HomeClient() {
   };
 
   const [favoriteItems, setFavoriteItems] = useState<FavoriteItem[]>([]);
+
+  // 独立拉取资源站最新上架，不阻塞豆瓣热门板块渲染
+  useEffect(() => {
+    const fetchLatestData = async () => {
+      try {
+        setLatestLoading(true);
+        const res = await fetch('/api/latest?pg=1');
+        if (!res.ok) return;
+        const data = await res.json();
+        const list: SearchResult[] = Array.isArray(data.results)
+          ? data.results
+          : [];
+
+        // 按片名去重，保留最新上架的一条
+        const seen = new Set<string>();
+        const deduped: SearchResult[] = [];
+        for (const item of list) {
+          const key = item.title.replaceAll(' ', '');
+          if (!seen.has(key)) {
+            seen.add(key);
+            deduped.push(item);
+          }
+          if (deduped.length >= 20) break;
+        }
+        setLatestVideos(deduped);
+      } catch (error) {
+        console.error('获取最新上架数据失败:', error);
+      } finally {
+        setLatestLoading(false);
+      }
+    };
+
+    fetchLatestData();
+  }, []);
 
   useEffect(() => {
     const fetchDoubanData = async () => {
@@ -212,6 +248,58 @@ function HomeClient() {
             <>
               {/* 继续观看 */}
               <ContinueWatching />
+
+              {/* 最新上架 */}
+              {(latestLoading || latestVideos.length > 0) && (
+                <section className='mb-8'>
+                  <div className='mb-4 flex items-center justify-between'>
+                    <h2 className='text-xl font-bold text-gray-800 dark:text-gray-200'>
+                      最新上架
+                    </h2>
+                    <Link
+                      href='/latest'
+                      className='flex items-center text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+                    >
+                      查看更多
+                      <ChevronRight className='w-4 h-4 ml-1' />
+                    </Link>
+                  </div>
+                  <ScrollableRow>
+                    {latestLoading
+                      ? Array.from({ length: 8 }).map((_, index) => (
+                          <div
+                            key={index}
+                            className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                          >
+                            <div className='relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-gray-200 animate-pulse dark:bg-gray-800'>
+                              <div className='absolute inset-0 bg-gray-300 dark:bg-gray-700'></div>
+                            </div>
+                            <div className='mt-2 h-4 bg-gray-200 rounded animate-pulse dark:bg-gray-800'></div>
+                          </div>
+                        ))
+                      : latestVideos.map((item) => (
+                          <div
+                            key={`latest-${item.source}-${item.id}`}
+                            className='min-w-[96px] w-24 sm:min-w-[180px] sm:w-44'
+                          >
+                            <VideoCard
+                              from='search'
+                              id={item.id}
+                              title={item.title}
+                              poster={item.poster}
+                              episodes={item.episodes.length}
+                              source={item.source}
+                              source_name={item.source_name}
+                              douban_id={item.douban_id?.toString()}
+                              year={item.year}
+                              vod_time={item.vod_time}
+                              type={item.episodes.length > 1 ? 'tv' : 'movie'}
+                            />
+                          </div>
+                        ))}
+                  </ScrollableRow>
+                </section>
+              )}
 
               {/* 热门电影 */}
               <section className='mb-8'>
