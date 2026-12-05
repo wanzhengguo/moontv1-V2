@@ -57,6 +57,7 @@ function mapApiItemToSearchResult(
     type_name: item.type_name,
     douban_id: item.vod_douban_id,
     vod_time: item.vod_time || '',
+    remarks: item.vod_remarks?.trim() || '',
   };
 }
 
@@ -168,17 +169,18 @@ export async function searchFromApi(
   }
 }
 
-// 获取资源站最新上架/更新影片列表
+// 获取资源站最新上架/更新影片列表（默认 4 秒单源超时，避免慢源拖垮首屏）
 export async function getLatestFromApi(
   apiSite: ApiSite,
-  page = 1
+  page = 1,
+  timeoutMs = 4000
 ): Promise<SearchResult[]> {
   try {
     const separator = apiSite.api.includes('?') ? '&' : '?';
     const apiUrl = `${apiSite.api}${separator}ac=videolist&pg=${page}`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     const response = await fetch(apiUrl, {
       headers: API_CONFIG.search.headers,
@@ -289,6 +291,7 @@ export async function getDetailFromApi(
     type_name: videoDetail.type_name,
     douban_id: videoDetail.vod_douban_id,
     vod_time: videoDetail.vod_time || '',
+    remarks: videoDetail.vod_remarks?.trim() || '',
   };
 }
 
@@ -364,5 +367,6 @@ async function handleSpecialSourceDetail(
     type_name: '',
     douban_id: 0,
     vod_time: '',
+    remarks: '',
   };
 }
