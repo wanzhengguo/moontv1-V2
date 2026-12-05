@@ -36,6 +36,7 @@ interface VideoCardProps {
   items?: SearchResult[];
   type?: string;
   vod_time?: string;
+  remarks?: string;
 }
 
 const parseVodTimestamp = (vodTime?: string): number => {
@@ -43,23 +44,42 @@ const parseVodTimestamp = (vodTime?: string): number => {
   const trimmed = vodTime.trim();
   if (/^\d{10}$/.test(trimmed)) return Number(trimmed) * 1000;
   if (/^\d{13}$/.test(trimmed)) return Number(trimmed);
-  const ts = Date.parse(trimmed.replace(' ', 'T'));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ts = Date.parse(`${trimmed}T00:00:00+08:00`);
+    return Number.isNaN(ts) ? 0 : ts;
+  }
+  const isoLike = trimmed.replace(' ', 'T');
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoLike);
+  const ts = Date.parse(hasTz ? isoLike : `${isoLike}+08:00`);
   return Number.isNaN(ts) ? 0 : ts;
 };
 
+// 当年带时分显示 MM-DD HH:mm，往年或仅日期显示 YYYY-MM-DD
 const formatVodDate = (vodTime?: string): string => {
   if (!vodTime) return '';
   const trimmed = vodTime.trim();
+  const currentYear = String(new Date().getFullYear());
+
+  const fullMatch = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/
+  );
+  if (fullMatch) {
+    const [, y, m, d, hm] = fullMatch;
+    return y === currentYear ? `${m}-${d} ${hm}` : `${y}-${m}-${d}`;
+  }
+
   const dateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
   if (dateMatch) return dateMatch[1];
 
   const ts = parseVodTimestamp(trimmed);
   if (!ts) return '';
-  const d = new Date(ts);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  const dt = new Date(ts);
+  const y = String(dt.getFullYear());
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return y === currentYear ? `${m}-${d} ${hh}:${mm}` : `${y}-${m}-${d}`;
 };
 
 export default function VideoCard({
@@ -80,6 +100,7 @@ export default function VideoCard({
   items,
   type = '',
   vod_time = '',
+  remarks = '',
 }: VideoCardProps) {
   const router = useRouter();
   const [favorited, setFavorited] = useState(false);
@@ -93,6 +114,7 @@ export default function VideoCard({
     const episodeCountMap = new Map<number, number>();
     let latestVodTime = '';
     let latestTimestamp = 0;
+    let latestRemarks = '';
 
     items.forEach((item) => {
       if (item.douban_id && item.douban_id !== 0) {
@@ -107,7 +129,13 @@ export default function VideoCard({
         if (ts > latestTimestamp || (!latestVodTime && item.vod_time.trim())) {
           latestTimestamp = ts;
           latestVodTime = item.vod_time;
+          if (item.remarks?.trim()) {
+            latestRemarks = item.remarks.trim();
+          }
         }
+      }
+      if (!latestRemarks && item.remarks?.trim()) {
+        latestRemarks = item.remarks.trim();
       }
     });
 
@@ -130,6 +158,7 @@ export default function VideoCard({
       mostFrequentDoubanId: getMostFrequent(countMap),
       mostFrequentEpisodes: getMostFrequent(episodeCountMap) || 0,
       latestVodTime,
+      latestRemarks,
     };
   }, [isAggregate, items]);
 
@@ -137,9 +166,13 @@ export default function VideoCard({
   const actualPoster = aggregateData?.first.poster ?? poster;
   const actualSource = aggregateData?.first.source ?? source;
   const actualId = aggregateData?.first.id ?? id;
-  const actualDoubanId = String(
-    aggregateData?.mostFrequentDoubanId ?? douban_id
-  );
+  const rawDoubanId = aggregateData?.mostFrequentDoubanId ?? douban_id;
+  const actualDoubanId =
+    rawDoubanId &&
+    String(rawDoubanId) !== '0' &&
+    String(rawDoubanId) !== 'undefined'
+      ? String(rawDoubanId)
+      : '';
   const actualEpisodes = aggregateData?.mostFrequentEpisodes ?? episodes;
   const actualYear = aggregateData?.first.year ?? year;
   const actualQuery = query || '';
@@ -148,10 +181,12 @@ export default function VideoCard({
       ? 'movie'
       : 'tv'
     : type;
+  const actualVodTime = aggregateData?.latestVodTime || vod_time;
   const displayVodDate = useMemo(
-    () => formatVodDate(aggregateData?.latestVodTime || vod_time),
-    [aggregateData?.latestVodTime, vod_time]
+    () => formatVodDate(actualVodTime),
+    [actualVodTime]
   );
+  const actualRemarks = (aggregateData?.latestRemarks || remarks || '').trim();
 
   // 获取收藏状态
   useEffect(() => {
@@ -380,9 +415,26 @@ export default function VideoCard({
           </div>
         )}
 
-        {/* 上架日期角标 */}
+        {/* 画质/更新备注角标（如 HD中字、TC、更新至12集） */}
+        {actualRemarks && (
+          <div
+            title={actualRemarks}
+            className={`absolute top-2 left-2 max-w-[65%] truncate bg-black/65 text-amber-300 text-[10px] sm:text-xs font-medium px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm transition-opacity duration-200 ${
+              config.showDoubanLink && actualDoubanId
+                ? 'group-hover:opacity-0'
+                : ''
+            }`}
+          >
+            {actualRemarks}
+          </div>
+        )}
+
+        {/* 上架/更新时间角标 */}
         {displayVodDate && (
-          <div className='absolute bottom-2 left-2 bg-black/65 text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm pointer-events-none'>
+          <div
+            title={actualVodTime ? `更新时间: ${actualVodTime}` : undefined}
+            className='absolute bottom-2 left-2 bg-black/65 text-white text-[10px] sm:text-xs px-1.5 py-0.5 rounded backdrop-blur-sm shadow-sm'
+          >
             {displayVodDate}
           </div>
         )}
