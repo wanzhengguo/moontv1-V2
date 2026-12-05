@@ -11,7 +11,13 @@ const parseVodTime = (vodTime?: string): number => {
   const trimmed = vodTime.trim();
   if (/^\d{10}$/.test(trimmed)) return Number(trimmed) * 1000;
   if (/^\d{13}$/.test(trimmed)) return Number(trimmed);
-  const ts = Date.parse(trimmed.replace(' ', 'T'));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ts = Date.parse(`${trimmed}T00:00:00+08:00`);
+    return Number.isNaN(ts) ? 0 : ts;
+  }
+  const isoLike = trimmed.replace(' ', 'T');
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(isoLike);
+  const ts = Date.parse(hasTz ? isoLike : `${isoLike}+08:00`);
   return Number.isNaN(ts) ? 0 : ts;
 };
 
@@ -37,10 +43,13 @@ export async function GET(request: Request) {
         : apiSites;
 
     const results = await Promise.all(
-      targetSites.map((site) => getLatestFromApi(site, page))
+      targetSites.map((site) => getLatestFromApi(site, page, 4000))
     );
 
-    let flattenedResults = results.flat();
+    // 过滤掉解析不出 m3u8 播放链接的无效卡片
+    let flattenedResults = results
+      .flat()
+      .filter((item) => item.episodes && item.episodes.length > 0);
 
     if (typeFilter === 'movie') {
       flattenedResults = flattenedResults.filter(isMovieItem);
