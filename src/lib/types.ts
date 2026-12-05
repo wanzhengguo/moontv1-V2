@@ -80,6 +80,7 @@ export interface SearchResult {
   type_name?: string;
   douban_id?: number;
   vod_time?: string;
+  remarks?: string;
 }
 
 // 豆瓣数据结构
